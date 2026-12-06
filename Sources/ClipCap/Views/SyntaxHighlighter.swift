@@ -31,7 +31,9 @@ enum SyntaxHighlighter {
         "DELETE", "CREATE", "TABLE", "JOIN", "ON", "GROUP", "BY", "ORDER", "LIMIT",
     ]
 
+    // Groups: 1 comment, 2 string, 3 number, 4 identifier.
     private static let regex: NSRegularExpression? = try? NSRegularExpression(
+        // swiftlint:disable:next line_length
         pattern: #"(//[^\n]*|/\*[\s\S]*?\*/|(?<!\S)#\s[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][A-Za-z0-9_$]*)"#
     )
 
@@ -101,9 +103,9 @@ enum SyntaxHighlighter {
     private static func nextNonSpaceCharacter(in string: NSString, after index: Int) -> Character? {
         var i = index
         while i < string.length {
-            let c = string.character(at: i)
-            if c != 32 && c != 9 {
-                return Character(UnicodeScalar(c) ?? " ")
+            let unit = string.character(at: i)
+            if unit != 32 && unit != 9 {
+                return Character(UnicodeScalar(unit) ?? " ")
             }
             i += 1
         }

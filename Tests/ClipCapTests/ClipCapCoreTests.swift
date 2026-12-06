@@ -12,13 +12,13 @@ final class ContentClassifierTests: XCTestCase {
     }
 
     func testDetectsCode() {
-        let js = """
+        let javascript = """
         function greet(name) {
           const message = `Hello, ${name}`;
           return message;
         }
         """
-        XCTAssertTrue(ContentClassifier.looksLikeCode(js))
+        XCTAssertTrue(ContentClassifier.looksLikeCode(javascript))
 
         let swift = """
         struct Clip {

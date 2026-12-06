@@ -115,20 +115,20 @@ public final class ImageStore: @unchecked Sendable {
 
     /// Removes the image and thumbnail files belonging to the given clips.
     public func removeFiles(for items: [ClipItem]) {
-        let fm = FileManager.default
+        let fileManager = FileManager.default
         for item in items {
             for name in [item.imagePath, item.thumbnailPath].compactMap({ $0 }) {
-                try? fm.removeItem(at: url(for: name))
+                try? fileManager.removeItem(at: url(for: name))
             }
         }
     }
 
     /// Deletes image files that no clip references any more (e.g. after a crash).
     public func removeOrphans(keeping referenced: Set<String>) {
-        let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
+        let fileManager = FileManager.default
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else { return }
         for name in names where !referenced.contains(name) {
-            try? fm.removeItem(at: url(for: name))
+            try? fileManager.removeItem(at: url(for: name))
         }
     }
 }

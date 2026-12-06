@@ -249,7 +249,7 @@ struct ThumbnailView: View {
             if let image {
                 Image(nsImage: image)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
             } else {
                 Image(systemName: "photo")
                     .foregroundStyle(.tertiary)
