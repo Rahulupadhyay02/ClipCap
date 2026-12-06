@@ -71,6 +71,13 @@ struct OnboardingView: View {
         }
     }
 
+    private static let grantedText = "ClipCap can paste the item you pick straight into the app you're using."
+    private static let explanationText = """
+        To paste the item you pick straight into your app, ClipCap sends a ⌘V keystroke for you. \
+        macOS asks you to allow this under Privacy & Security › Accessibility. \
+        ClipCap never reads your screen or keystrokes.
+        """
+
     private var accessibilityCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -80,9 +87,7 @@ struct OnboardingView: View {
                 Text(granted ? "Auto-paste is ready" : "Allow auto-paste")
                     .font(.system(size: 14, weight: .semibold))
             }
-            Text(granted
-                 ? "ClipCap can paste the item you pick straight into the app you're using."
-                 : "To paste the item you pick straight into your app, ClipCap sends a ⌘V keystroke for you. macOS asks you to allow this under Privacy & Security › Accessibility. ClipCap never reads your screen or keystrokes.")
+            Text(granted ? Self.grantedText : Self.explanationText)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

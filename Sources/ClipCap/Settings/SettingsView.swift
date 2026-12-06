@@ -140,7 +140,10 @@ private struct ShortcutSettingsView: View {
             Section {
                 AppListEditor(bundleIDs: $model.hotkeyExcludedApps, emptyText: "The shortcut works in every app.")
                 HStack {
-                    Text("In Terminal-style apps ⌃V can mean \"insert next character literally\". Turn ClipCap's shortcut off there if you rely on it.")
+                    Text("""
+                        In Terminal-style apps ⌃V can mean "insert next character literally". \
+                        Turn ClipCap's shortcut off there if you rely on it.
+                        """)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -192,7 +195,10 @@ private struct PrivacySettingsView: View {
             Section {
                 Toggle("Pause clipboard monitoring", isOn: $paused)
                 Toggle("Ignore copies from password managers", isOn: $ignorePasswordManagers)
-                Text("1Password, Bitwarden, KeePassXC, Apple Passwords, LastPass and others. Items marked as concealed or transient by any app (passwords, one-time codes) are always skipped.")
+                Text("""
+                    1Password, Bitwarden, KeePassXC, Apple Passwords, LastPass and others. \
+                    Items marked as concealed or transient by any app (passwords, one-time codes) are always skipped.
+                    """)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

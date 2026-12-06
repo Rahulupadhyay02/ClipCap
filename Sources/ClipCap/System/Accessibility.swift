@@ -34,7 +34,8 @@ enum Accessibility {
         ) == .success, let focusedRef, CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
             return nil
         }
-        let element = focusedRef as! AXUIElement
+        // The CFGetTypeID check above guarantees this cast succeeds.
+        let element = focusedRef as! AXUIElement // swiftlint:disable:this force_cast
         AXUIElementSetMessagingTimeout(element, 0.05)
 
         var rangeRef: CFTypeRef?
@@ -52,7 +53,9 @@ enum Accessibility {
         }
 
         var rect = CGRect.zero
-        guard AXValueGetValue(boundsRef as! AXValue, .cgRect, &rect) else { return nil }
+        // The CFGetTypeID check above guarantees this cast succeeds.
+        let boundsValue = boundsRef as! AXValue // swiftlint:disable:this force_cast
+        guard AXValueGetValue(boundsValue, .cgRect, &rect) else { return nil }
         guard rect.origin != .zero || rect.size != .zero else { return nil }
 
         // AX uses top-left origin relative to the primary screen.

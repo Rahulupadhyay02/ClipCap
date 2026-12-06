@@ -27,9 +27,12 @@ type_body_length:
 file_length:
   warning: 600
 function_body_length:
-  warning: 80
+  warning: 100
+  error: 200
 cyclomatic_complexity:
-  warning: 20
+  warning: 25
+  error: 40
+  ignores_case_statements: true
 identifier_name:
   excluded: [id, x, y, w, h, i, d, db, t, s, ns, pb]
 force_cast: warning

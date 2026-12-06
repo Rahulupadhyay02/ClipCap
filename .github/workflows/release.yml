@@ -20,7 +20,7 @@ jobs:
       NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
       NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Version from tag
         run: |
@@ -79,7 +79,7 @@ jobs:
           shasum -a 256 "build/ClipCap-$VERSION.dmg" | tee build/SHA256.txt
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: ClipCap ${{ env.VERSION }}
           generate_release_notes: true

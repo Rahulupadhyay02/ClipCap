@@ -106,7 +106,11 @@ final class PanelController: NSObject, NSWindowDelegate {
     var isVisible: Bool { panel.isVisible }
 
     func toggle() {
-        isVisible ? hide() : show()
+        if isVisible {
+            hide()
+        } else {
+            show()
+        }
     }
 
     func show() {

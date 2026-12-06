@@ -73,9 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateHotkeyForFrontmostApp()
 
         // Settings
-        settingsModel = SettingsModel(store: store, updater: updater)
-        settingsModel.onHotkeyChanged = { [weak self] in self?.statusItem.refresh() }
-        let model = settingsModel!
+        let model = SettingsModel(store: store, updater: updater)
+        model.onHotkeyChanged = { [weak self] in self?.statusItem.refresh() }
+        settingsModel = model
         settingsWindow = HostedWindowController(title: "ClipCap Settings") {
             SettingsView(model: model)
         }
