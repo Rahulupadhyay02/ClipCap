@@ -52,6 +52,8 @@ macOS keeps only **one** thing on the clipboard: copying something new throws aw
 brew install --cask Rahulupadhyay02/tap/clipcap
 ```
 
+If Homebrew says the tap is untrusted, run `brew trust Rahulupadhyay02/tap` once and install again.
+
 ### Build from source
 
 Requires **Xcode 16+** (Swift 6 toolchain) on macOS 13 or later.

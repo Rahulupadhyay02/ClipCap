@@ -19,6 +19,7 @@ jobs:
       NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
       NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
       NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v7
 
@@ -77,6 +78,27 @@ jobs:
       - name: Checksum
         run: |
           shasum -a 256 "build/ClipCap-$VERSION.dmg" | tee build/SHA256.txt
+
+      - name: Update Homebrew tap (optional)
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        run: |
+          SHA="$(shasum -a 256 "build/ClipCap-$VERSION.dmg" | awk '{print $1}')"
+          TAP_DIR="$RUNNER_TEMP/homebrew-tap"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "$TAP_DIR/Casks"
+          sed -e "s/^  version \".*\"/  version \"$VERSION\"/" \
+              -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" \
+              Casks/clipcap.rb > "$TAP_DIR/Casks/clipcap.rb"
+          cd "$TAP_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/clipcap.rb
+          if git diff --cached --quiet; then
+            echo "Tap already up to date"
+          else
+            git commit -m "clipcap $VERSION"
+            git push
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3

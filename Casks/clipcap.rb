@@ -1,5 +1,5 @@
 cask "clipcap" do
-  version "1.0.0"
+  version "1.0.1"
   sha256 "REPLACE_WITH_SHA256_FROM_RELEASE"
 
   url "https://github.com/Rahulupadhyay02/ClipCap/releases/download/v#{version}/ClipCap-#{version}.dmg"
@@ -18,6 +18,14 @@ cask "clipcap" do
   app "ClipCap.app"
 
   uninstall quit: "io.github.rahulupadhyay02.ClipCap"
+
+  caveats <<~EOS
+    If macOS says ClipCap "can't be opened", either click Open Anyway in
+    System Settings › Privacy & Security, or run:
+      xattr -dr com.apple.quarantine "#{appdir}/ClipCap.app"
+
+    ClipCap updates itself; you don't need to run `brew upgrade` for it.
+  EOS
 
   zap trash: [
     "~/Library/Application Support/ClipCap",

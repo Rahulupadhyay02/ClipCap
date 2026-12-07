@@ -15,7 +15,8 @@ final class Updater {
         let info = Bundle.main.infoDictionary ?? [:]
         let key = (info["SUPublicEDKey"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let feed = (info["SUFeedURL"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        let isConfigured = !key.isEmpty && !key.hasPrefix("REPLACE") && !feed.isEmpty
+        let isPlaceholder = key.hasPrefix("REPLACE") || key.hasPrefix("__")
+        let isConfigured = !key.isEmpty && !isPlaceholder && !feed.isEmpty
         let isBundled = Bundle.main.bundleURL.pathExtension == "app"
 
         if isConfigured && isBundled {
