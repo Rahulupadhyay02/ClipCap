@@ -79,12 +79,28 @@ jobs:
         run: |
           shasum -a 256 "build/ClipCap-$VERSION.dmg" | tee build/SHA256.txt
 
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ClipCap ${{ env.VERSION }}
+          generate_release_notes: true
+          files: |
+            build/ClipCap-${{ env.VERSION }}.dmg
+            build/SHA256.txt
+            build/appcast.xml
+          fail_on_unmatched_files: false
+
       - name: Update Homebrew tap (optional)
         if: env.HOMEBREW_TAP_TOKEN != ''
+        # Never let a Homebrew problem block a release.
+        continue-on-error: true
         run: |
           SHA="$(shasum -a 256 "build/ClipCap-$VERSION.dmg" | awk '{print $1}')"
           TAP_DIR="$RUNNER_TEMP/homebrew-tap"
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" "$TAP_DIR"
+          if ! git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" "$TAP_DIR"; then
+            echo "::error::Could not access homebrew-tap. Check that HOMEBREW_TAP_TOKEN is a fine-grained token with Contents: Read and write on the homebrew-tap repository, and that it hasn't expired."
+            exit 1
+          fi
           mkdir -p "$TAP_DIR/Casks"
           sed -e "s/^  version \".*\"/  version \"$VERSION\"/" \
               -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" \
@@ -99,14 +115,3 @@ jobs:
             git commit -m "clipcap $VERSION"
             git push
           fi
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          name: ClipCap ${{ env.VERSION }}
-          generate_release_notes: true
-          files: |
-            build/ClipCap-${{ env.VERSION }}.dmg
-            build/SHA256.txt
-            build/appcast.xml
-          fail_on_unmatched_files: false
