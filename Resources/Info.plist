@@ -38,11 +38,11 @@
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
-	<!-- Sparkle auto-updates. The updater stays off until SUPublicEDKey is set (see docs/RELEASING.md). -->
+	<!-- Sparkle auto-updates. Public EdDSA key; the private key is only in the maintainer Keychain and CI secrets. -->
 	<key>SUFeedURL</key>
 	<string>https://github.com/Rahulupadhyay02/ClipCap/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>__SPARKLE_PUBLIC_KEY__</string>
+	<string>6JBmuGNjYxir3iE3BJWseHxAafD0DUKryJmw5STAu0g=</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUScheduledCheckInterval</key>

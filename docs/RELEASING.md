@@ -18,34 +18,35 @@ The workflow:
 4. If Sparkle keys are configured, signs the DMG and generates `appcast.xml`.
 5. Publishes a GitHub Release with the DMG (and `appcast.xml`).
 
-## 2. Turn on Sparkle auto-updates (one time)
+## 2. Sparkle auto-updates
 
-Sparkle verifies every update with an EdDSA signature. Until you add keys, the updater stays off and users see no update UI.
+Sparkle verifies every update with an EdDSA signature.
 
-1. Build once (`swift build`) so SwiftPM downloads Sparkle, then generate a key pair:
-   ```bash
-   ./.build/artifacts/sparkle/Sparkle/bin/generate_keys
-   ```
-   This stores the private key in your login Keychain and prints the **public key**.
-2. Export the private key for CI:
-   ```bash
-   ./.build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle_private_key.txt
-   ```
-3. In GitHub, go to **Settings › Secrets and variables › Actions** and add:
-   - `SPARKLE_PUBLIC_KEY`: the public key from step 1
-   - `SPARKLE_PRIVATE_KEY`: the contents of `sparkle_private_key.txt` (then delete the file)
+- The **public key** is committed in `Resources/Info.plist` (`SUPublicEDKey`). It isn't secret.
+- The **private key** lives in your login Keychain and in the GitHub secret `SPARKLE_PRIVATE_KEY`. Never commit it.
 
-The app's `SUFeedURL` points to `https://github.com/Rahulupadhyay02/ClipCap/releases/latest/download/appcast.xml`, which always resolves to the newest release's appcast.
+The release workflow signs each DMG and publishes `appcast.xml` with the release. The app's `SUFeedURL` points to `https://github.com/Rahulupadhyay02/ClipCap/releases/latest/download/appcast.xml`, which always resolves to the newest release.
+
+To set this up on a new machine or rotate keys:
+```bash
+./.build/artifacts/sparkle/Sparkle/bin/generate_keys        # creates/prints the public key
+./.build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle_private_key.txt
+```
+Put the file's contents into the `SPARKLE_PRIVATE_KEY` secret, then delete the file.
+
+> Rotating the key breaks updates for existing installs. Keep a backup of the private key (e.g. in your password manager).
 
 ## 3. Homebrew
 
-Update `Casks/clipcap.rb` with the new `version` and the `sha256` printed by `make-dmg.sh` (also shown in the release job log), then copy it into your tap repository `Rahulupadhyay02/homebrew-tap` under `Casks/`. Users install with:
+The tap lives in `Rahulupadhyay02/homebrew-tap` (`Casks/clipcap.rb`). Users install with:
 
 ```bash
 brew install --cask Rahulupadhyay02/tap/clipcap
 ```
 
-Once the project is notable enough (and notarized), you can submit the cask to `homebrew/cask`.
+**Automatic updates (recommended):** create a fine-grained personal access token with *Contents: Read and write* access to `homebrew-tap` only, and save it as the `HOMEBREW_TAP_TOKEN` secret in the ClipCap repo. Each release then updates the cask's version and checksum by itself.
+
+**Manually:** copy `Casks/clipcap.rb` into the tap, and set `version` and `sha256` from the release's `SHA256.txt`.
 
 ## 4. Code signing and notarization (when you have an Apple Developer ID)
 
