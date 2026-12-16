@@ -13,6 +13,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     var onShowPanel: (() -> Void)?
     var onTogglePause: (() -> Void)?
     var onClearHistory: (() -> Void)?
+    var onDeleteLastHour: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onCheckForUpdates: (() -> Void)?
     var onAbout: (() -> Void)?
@@ -34,6 +35,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(showItem)
         menu.addItem(pauseItem)
         menu.addItem(.separator())
+        menu.addItem(makeItem("Delete Last Hour…", #selector(deleteLastHour)))
         menu.addItem(makeItem("Clear Unpinned History…", #selector(clearHistory)))
         menu.addItem(.separator())
         let settings = makeItem("Settings…", #selector(openSettings))
@@ -78,6 +80,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func togglePause() { onTogglePause?() }
     @objc private func clearHistory() { onClearHistory?() }
+    @objc private func deleteLastHour() { onDeleteLastHour?() }
     @objc private func openSettings() { onOpenSettings?() }
     @objc private func checkUpdates() { onCheckForUpdates?() }
     @objc private func about() { onAbout?() }

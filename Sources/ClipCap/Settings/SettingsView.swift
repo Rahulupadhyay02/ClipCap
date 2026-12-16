@@ -8,6 +8,8 @@ struct SettingsView: View {
         TabView {
             GeneralSettingsView(model: model)
                 .tabItem { Label("General", systemImage: "gearshape") }
+            HistorySettingsView(model: model)
+                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
             ShortcutSettingsView(model: model)
                 .tabItem { Label("Shortcut", systemImage: "keyboard") }
             PrivacySettingsView(model: model)
@@ -15,7 +17,8 @@ struct SettingsView: View {
             AboutSettingsView(model: model)
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 560, height: 470)
+        .padding(.top, 10) // keeps the tabs clear of the title bar
+        .frame(width: 560, height: 550)
         .onAppear { model.refresh() }
     }
 }
@@ -24,13 +27,9 @@ struct SettingsView: View {
 
 private struct GeneralSettingsView: View {
     @ObservedObject var model: SettingsModel
-    @AppStorage(PrefKey.historyLimit) private var historyLimit = 200
     @AppStorage(PrefKey.autoPaste) private var autoPaste = true
     @AppStorage(PrefKey.pastePlainByDefault) private var pastePlain = false
-    @AppStorage(PrefKey.pinnedOnTop) private var pinnedOnTop = false
     @AppStorage(PrefKey.panelPosition) private var panelPosition = PanelPosition.textCursor.rawValue
-
-    private let limits = [50, 100, 200, 300, 500, 1000]
 
     var body: some View {
         Form {
@@ -46,20 +45,6 @@ private struct GeneralSettingsView: View {
                     ForEach(PanelPosition.allCases, id: \.rawValue) { position in
                         Text(position.title).tag(position.rawValue)
                     }
-                }
-            }
-
-            Section {
-                Picker("Keep history of", selection: $historyLimit) {
-                    ForEach(limits, id: \.self) { Text("\($0) items").tag($0) }
-                }
-                Toggle("Show pinned items at the top", isOn: $pinnedOnTop)
-                HStack {
-                    Text("Pinned items are never removed.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Clear Unpinned History…") { model.confirmClearHistory() }
                 }
             }
 
@@ -109,6 +94,148 @@ struct AccessibilityStatusRow: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - History
+
+private struct HistorySettingsView: View {
+    @ObservedObject var model: SettingsModel
+    @AppStorage(PrefKey.historyLimit) private var historyLimit = 200
+    @AppStorage(PrefKey.pinnedOnTop) private var pinnedOnTop = false
+    @AppStorage(PrefKey.clearOnQuit) private var clearOnQuit = false
+    @AppStorage(PrefKey.clearOnLock) private var clearOnLock = false
+
+    private let limits = [50, 100, 200, 300, 500, 1000]
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Keep up to", selection: $historyLimit) {
+                    ForEach(limits, id: \.self) { Text("\($0) items").tag($0) }
+                }
+                Toggle("Show pinned items at the top", isOn: $pinnedOnTop)
+            }
+
+            Section {
+                AutoDeletePicker(model: model)
+                Toggle("Also delete pinned items", isOn: Binding(
+                    get: { model.autoDeleteIncludesPinned },
+                    set: { model.setAutoDelete(hours: model.autoDeleteHours, includesPinned: $0) }
+                ))
+                .disabled(model.autoDeleteHours == 0)
+                SettingsCaption(model.autoDeleteHours == 0
+                    ? "Clips stay until you reach the item limit above."
+                    : "Each clip is deleted this long after you last copied or pasted it.")
+            } header: {
+                Text("Auto-delete")
+            }
+
+            Section {
+                Toggle("Clear history when ClipCap quits", isOn: $clearOnQuit)
+                Toggle("Clear history when the screen locks", isOn: $clearOnLock)
+                SettingsCaption("Pinned items are kept. Quitting includes restarting your Mac and updating ClipCap.")
+            }
+
+            Section {
+                HStack {
+                    Text("Delete now")
+                    Spacer()
+                    Button("Last Hour…") { model.confirmDeleteLastHour() }
+                    Button("All Unpinned…") { model.confirmClearHistory() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// "Never / 1 hour / … / Custom…", with an hours field for the custom choice.
+private struct AutoDeletePicker: View {
+    @ObservedObject var model: SettingsModel
+    @State private var isCustom = false
+    @State private var customHours = ""
+
+    private static let customTag = -1
+
+    private var showsCustomField: Bool {
+        isCustom || !AutoDeleteOption.presets.contains(model.autoDeleteHours)
+    }
+
+    /// The typed value, if it's a whole number in the allowed range.
+    private var typedHours: Int? {
+        guard let value = Int(customHours.trimmingCharacters(in: .whitespaces)),
+              Preferences.autoDeleteHoursRange.contains(value)
+        else { return nil }
+        return value
+    }
+
+    var body: some View {
+        Picker("Delete clips after", selection: Binding(
+            get: { showsCustomField ? Self.customTag : model.autoDeleteHours },
+            set: { select($0) }
+        )) {
+            ForEach(AutoDeleteOption.presets, id: \.self) { hours in
+                Text(AutoDeleteOption.title(hours: hours)).tag(hours)
+            }
+            Divider()
+            Text("Custom…").tag(Self.customTag)
+        }
+        .onAppear {
+            if model.autoDeleteHours > 0 { customHours = String(model.autoDeleteHours) }
+        }
+
+        if showsCustomField {
+            HStack {
+                Text("Custom time")
+                Spacer()
+                TextField("Hours", text: $customHours)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70)
+                    .onSubmit(applyCustom)
+                Text("hours")
+                Button("Set", action: applyCustom)
+                    .disabled(typedHours == nil || typedHours == model.autoDeleteHours)
+            }
+            SettingsCaption(customStatus)
+        }
+    }
+
+    private var customStatus: String {
+        if typedHours == nil {
+            return "Enter a whole number of hours from 1 to \(Preferences.autoDeleteHoursRange.upperBound) (one year)."
+        }
+        if model.autoDeleteHours == 0 { return "Auto-delete is off until you press Set." }
+        return "Currently deleting clips after \(AutoDeleteOption.title(hours: model.autoDeleteHours))."
+    }
+
+    private func select(_ tag: Int) {
+        if tag == Self.customTag {
+            if customHours.isEmpty { customHours = "12" }
+            isCustom = true
+        } else if model.setAutoDelete(hours: tag, includesPinned: model.autoDeleteIncludesPinned) {
+            isCustom = false
+        }
+    }
+
+    private func applyCustom() {
+        guard let hours = typedHours else { return }
+        model.setAutoDelete(hours: hours, includesPinned: model.autoDeleteIncludesPinned)
+    }
+}
+
+/// Small grey explanation text under a setting.
+private struct SettingsCaption: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -189,19 +316,44 @@ private struct PrivacySettingsView: View {
     @ObservedObject var model: SettingsModel
     @AppStorage(PrefKey.monitoringPaused) private var paused = false
     @AppStorage(PrefKey.ignorePasswordManagers) private var ignorePasswordManagers = true
+    @AppStorage(PrefKey.skipSensitiveText) private var skipSensitiveText = true
+    @AppStorage(PrefKey.saveText) private var saveText = true
+    @AppStorage(PrefKey.saveImages) private var saveImages = true
+    @AppStorage(PrefKey.saveFiles) private var saveFiles = true
 
     var body: some View {
         Form {
             Section {
                 Toggle("Pause clipboard monitoring", isOn: $paused)
-                Toggle("Ignore copies from password managers", isOn: $ignorePasswordManagers)
-                Text("""
-                    1Password, Bitwarden, KeePassXC, Apple Passwords, LastPass and others. \
-                    Items marked as concealed or transient by any app (passwords, one-time codes) are always skipped.
+            }
+
+            Section {
+                Toggle("Text, links and code", isOn: $saveText)
+                Toggle("Images", isOn: $saveImages)
+                Toggle("Copied files (their location, not their contents)", isOn: $saveFiles)
+                SettingsCaption("Changes apply to new copies. Clips already in your history stay until you delete them.")
+            } header: {
+                Text("Save to history")
+            }
+
+            Section {
+                Toggle("Skip password managers", isOn: $ignorePasswordManagers)
+                Toggle("Skip text that looks like a secret", isOn: $skipSensitiveText)
+                SettingsCaption("""
+                    Passwords, 6-digit login codes, card numbers and API keys. This is a best guess: it can miss a \
+                    secret, or skip an ordinary 6-digit number. Anything an app marks as private is always skipped.
                     """)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Toggle("Require Touch ID or password to open history", isOn: Binding(
+                    get: { model.requireAuthentication },
+                    set: { model.setRequireAuthentication($0) }
+                ))
+                if let error = model.authenticationError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                } else {
+                    SettingsCaption("Asks again after 5 minutes, or when the screen locks.")
+                }
+            } header: {
+                Text("Protection")
             }
 
             Section {
@@ -218,9 +370,10 @@ private struct PrivacySettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Your clipboard never leaves this Mac")
                             .font(.system(size: 13, weight: .medium))
-                        Text("No accounts, no cloud, no analytics. History is stored locally in your Library folder.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        SettingsCaption("""
+                            No accounts, no cloud, no analytics. History is stored in your Library folder. \
+                            It isn't encrypted, so turn on FileVault to protect it if your Mac is lost.
+                            """)
                     }
                     Spacer()
                     Button("Show in Finder") { model.revealDataFolder() }

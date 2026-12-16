@@ -114,7 +114,7 @@ public final class ImageStore: @unchecked Sendable {
     }
 
     /// Removes the image and thumbnail files belonging to the given clips.
-    public func removeFiles(for items: [ClipItem]) {
+    public func removeFiles(for items: [RemovedClip]) {
         let fileManager = FileManager.default
         for item in items {
             for name in [item.imagePath, item.thumbnailPath].compactMap({ $0 }) {

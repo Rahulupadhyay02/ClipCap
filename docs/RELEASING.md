@@ -4,6 +4,8 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) whenever 
 
 ## 1. Cut a release
 
+Optionally write `docs/release-notes/v1.0.0.md` first. It's published at the top of the GitHub Release.
+
 ```bash
 echo "1.0.0" > VERSION
 git commit -am "Release 1.0.0"

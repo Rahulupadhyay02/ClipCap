@@ -8,11 +8,20 @@ import Combine
 /// serial background queue so the main thread never blocks.
 @MainActor
 public final class ClipStore: ObservableObject {
+    /// Lightweight previews, newest first. Use `fullItem(for:)` before pasting.
     @Published public private(set) var items: [ClipItem] = []
+    /// Results of the latest search through text too long to keep in memory.
+    @Published private var longMatches = LongMatches()
 
     public let database: ClipDatabase
     public let imageStore: ImageStore
     private let workQueue = DispatchQueue(label: "app.clipcap.store", qos: .utility)
+    private let searchQueue = DispatchQueue(label: "app.clipcap.search", qos: .userInitiated)
+
+    private struct LongMatches {
+        var query = SearchQuery("")
+        var ids = Set<Int64>()
+    }
 
     public init(database: ClipDatabase, imageStore: ImageStore) {
         self.database = database
@@ -20,10 +29,13 @@ public final class ClipStore: ObservableObject {
     }
 
     /// The standard on-disk location: ~/Library/Application Support/ClipCap.
+    /// A bare executable (run from Xcode or `swift run`) uses ClipCap-Dev
+    /// instead, so development never touches the installed app's history.
     public static func supportDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("ClipCap", isDirectory: true)
+        let isBundledApp = Bundle.main.bundleURL.pathExtension == "app"
+        return base.appendingPathComponent(isBundledApp ? "ClipCap" : "ClipCap-Dev", isDirectory: true)
     }
 
     public static func makeDefault() throws -> ClipStore {
@@ -37,9 +49,12 @@ public final class ClipStore: ObservableObject {
 
     public func load() {
         items = (try? database.fetchAll()) ?? []
-        let referenced = Set(items.flatMap { [$0.imagePath, $0.thumbnailPath].compactMap { $0 } })
+        let database = self.database
         let images = imageStore
         workQueue.async {
+            // Only sweep when the database could really be read. Treating a
+            // failed read as "no clips" would delete every saved image.
+            guard let referenced = try? database.referencedImageNames() else { return }
             images.removeOrphans(keeping: referenced)
         }
     }
@@ -57,10 +72,12 @@ public final class ClipStore: ObservableObject {
             return
         }
 
+        let rules = CaptureRules.current
         let limit = Preferences.historyLimit
         let database = self.database
         let images = self.imageStore
         workQueue.async { [weak self] in
+            guard rules.allows(snapshot) else { return }
             guard let hash = ClipFactory.fingerprint(snapshot) else { return }
             do {
                 if try database.bumpExisting(hash: hash, at: snapshot.capturedAt) == nil {
@@ -117,6 +134,58 @@ public final class ClipStore: ObservableObject {
         }
     }
 
+    /// Like `clearUnpinned`, but finishes before returning. Used when quitting.
+    public func clearUnpinnedNow() {
+        items.removeAll { !$0.isPinned }
+        let database = self.database
+        let images = self.imageStore
+        workQueue.sync {
+            if let removed = try? database.deleteUnpinned() {
+                images.removeFiles(for: removed)
+            }
+        }
+    }
+
+    /// Removes unpinned clips copied or pasted since `start`.
+    public func deleteUnpinned(since start: Date) {
+        items.removeAll { !$0.isPinned && $0.createdAt >= start }
+        let database = self.database
+        let images = self.imageStore
+        workQueue.async { [weak self] in
+            if let removed = try? database.deleteUnpinned(since: start) {
+                images.removeFiles(for: removed)
+            }
+            Self.publish(from: database, to: self)
+        }
+    }
+
+    /// Deletes clips that have outlived the auto-delete time, if one is set.
+    public func deleteExpired() {
+        guard let cutoff = Preferences.expiryCutoff() else { return }
+        let includePinned = Preferences.autoDeleteIncludesPinned
+        let database = self.database
+        let images = self.imageStore
+        workQueue.async { [weak self] in
+            guard let removed = try? database.deleteClips(olderThan: cutoff, includePinned: includePinned),
+                  !removed.isEmpty
+            else { return }
+            images.removeFiles(for: removed)
+            Self.publish(from: database, to: self)
+        }
+    }
+
+    /// How many clips the given auto-delete setting would remove right now.
+    public func expiredCount(hours: Int, includePinned: Bool) -> Int {
+        guard let cutoff = Preferences.expiryCutoff(hours: hours) else { return 0 }
+        return items.filter { $0.createdAt < cutoff && (includePinned || !$0.isPinned) }.count
+    }
+
+    /// The complete clip (full text and formatting), or `nil` if it's gone.
+    public func fullItem(for item: ClipItem) -> ClipItem? {
+        guard let id = item.id else { return nil }
+        return (try? database.fetch(id: id)) ?? nil
+    }
+
     /// Moves a clip to the top of the history (after it was pasted).
     public func markUsed(_ item: ClipItem) {
         guard let id = item.id, let index = items.firstIndex(where: { $0.id == id }) else { return }
@@ -153,26 +222,44 @@ public final class ClipStore: ObservableObject {
 
     /// Items matching a search query and filter tab, newest first.
     public func visibleItems(query: String, filter: ClipFilter, pinnedOnTop: Bool) -> [ClipItem] {
-        Self.filter(items, query: query, filter: filter, pinnedOnTop: pinnedOnTop)
+        let longIDs = longMatches.query == SearchQuery(query) ? longMatches.ids : []
+        return Self.filter(items, query: query, filter: filter, pinnedOnTop: pinnedOnTop, alsoMatching: longIDs)
+    }
+
+    /// Searches the full text of clips that are only partly in memory. The
+    /// results reach `visibleItems` as soon as they're ready.
+    public func searchLongClips(_ text: String) {
+        let query = SearchQuery(text)
+        longMatches = LongMatches(query: query)
+        guard !query.isEmpty else { return }
+        let database = self.database
+        searchQueue.async { [weak self] in
+            guard let ids = try? database.longClipIDs(matching: query), !ids.isEmpty else { return }
+            Self.publish(longMatches: ids, for: query, to: self)
+        }
+    }
+
+    nonisolated private static func publish(longMatches ids: Set<Int64>, for query: SearchQuery, to store: ClipStore?) {
+        guard let store else { return }
+        Task { @MainActor in
+            guard store.longMatches.query == query else { return }
+            store.longMatches.ids = ids
+        }
     }
 
     nonisolated public static func filter(
         _ items: [ClipItem],
         query: String,
         filter: ClipFilter,
-        pinnedOnTop: Bool
+        pinnedOnTop: Bool,
+        alsoMatching longIDs: Set<Int64> = []
     ) -> [ClipItem] {
-        let terms = query
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
+        let search = SearchQuery(query)
 
         var result = items.filter { item in
             guard filter.matches(item.kind) else { return false }
-            guard !terms.isEmpty else { return true }
-            let haystack = item.searchableText
-            return terms.allSatisfy {
-                haystack.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-            }
+            if search.isEmpty || search.matches(item.searchableText) { return true }
+            return item.id.map(longIDs.contains) ?? false
         }
         if pinnedOnTop {
             let pinned = result.filter(\.isPinned)

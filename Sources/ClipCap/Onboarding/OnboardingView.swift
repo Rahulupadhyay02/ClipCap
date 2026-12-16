@@ -36,7 +36,8 @@ struct OnboardingView: View {
                 FeatureRow(
                     symbol: "lock.shield",
                     title: "Private by design",
-                    detail: "Nothing leaves your Mac. Passwords and one-time codes are skipped."
+                    detail: "Your clips never leave your Mac. Copies from password managers and text that looks "
+                        + "like a password are skipped. No filter is perfect, so you can also auto-delete old clips."
                 )
             }
             .padding(.horizontal, 40)
@@ -60,7 +61,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 32)
             .padding(.bottom, 24)
         }
-        .frame(width: 500, height: 600)
+        .frame(width: 500, height: 620)
         .task {
             // Watch for the permission being granted in System Settings.
             while !Task.isCancelled {

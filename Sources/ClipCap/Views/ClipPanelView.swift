@@ -168,9 +168,9 @@ struct ClipPanelView: View {
             Divider().opacity(0.6)
 
             HStack(spacing: 0) {
-                Text("Press ⏎ to paste  |  ⌘ + 1, 2… for quick paste  |  esc to close")
+                Text(viewModel.notice ?? "Press ⏎ to paste  |  ⌘ + 1, 2… for quick paste  |  esc to close")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(viewModel.notice == nil ? Color.secondary : Color.orange)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)

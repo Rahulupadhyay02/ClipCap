@@ -14,7 +14,7 @@ Thanks for helping make ClipCap better! This guide gets you from clone to runnin
    ```
 3. Or open `Package.swift` in Xcode, choose the **ClipCap** scheme, and press **Run** (⌘R).
 
-> Running from Xcode launches the bare executable rather than a `.app` bundle, so Sparkle stays off and Accessibility permission is granted to the Xcode-built binary. Use `./scripts/run-dev.sh` to test the real bundle.
+> Running from Xcode launches the bare executable rather than a `.app` bundle. It keeps its own history in `~/Library/Application Support/ClipCap-Dev`, Sparkle stays off and Accessibility permission is granted to the Xcode-built binary. Use `./scripts/run-dev.sh` to test the real bundle.
 
 ## Project layout
 

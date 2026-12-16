@@ -15,6 +15,15 @@ public enum PrefKey {
     public static let hotkeyModifiers = "hotkeyModifiers"
     public static let panelPosition = "panelPosition"
     public static let hasCompletedOnboarding = "hasCompletedOnboarding"
+    public static let autoDeleteHours = "autoDeleteHours"
+    public static let autoDeleteIncludesPinned = "autoDeleteIncludesPinned"
+    public static let clearOnQuit = "clearOnQuit"
+    public static let clearOnLock = "clearOnLock"
+    public static let saveText = "saveText"
+    public static let saveImages = "saveImages"
+    public static let saveFiles = "saveFiles"
+    public static let skipSensitiveText = "skipSensitiveText"
+    public static let requireAuthentication = "requireAuthentication"
 }
 
 public enum PanelPosition: String, CaseIterable, Sendable {
@@ -37,6 +46,8 @@ public enum Preferences {
     public static let defaultHotkeyModifiers = 0x1000
 
     public static let historyLimitRange = 50...1000
+    /// Custom auto-delete times: one hour to one year.
+    public static let autoDeleteHoursRange = 1...8760
 
     public static func registerDefaults(_ defaults: UserDefaults = .standard) {
         defaults.register(defaults: [
@@ -52,6 +63,16 @@ public enum Preferences {
             PrefKey.hotkeyModifiers: defaultHotkeyModifiers,
             PrefKey.panelPosition: PanelPosition.textCursor.rawValue,
             PrefKey.hasCompletedOnboarding: false,
+            // 0 = never, so updating ClipCap never deletes anyone's history.
+            PrefKey.autoDeleteHours: 0,
+            PrefKey.autoDeleteIncludesPinned: false,
+            PrefKey.clearOnQuit: false,
+            PrefKey.clearOnLock: false,
+            PrefKey.saveText: true,
+            PrefKey.saveImages: true,
+            PrefKey.saveFiles: true,
+            PrefKey.skipSensitiveText: true,
+            PrefKey.requireAuthentication: false,
         ])
     }
 
@@ -118,5 +139,64 @@ public enum Preferences {
     public static var hasCompletedOnboarding: Bool {
         get { d.bool(forKey: PrefKey.hasCompletedOnboarding) }
         set { d.set(newValue, forKey: PrefKey.hasCompletedOnboarding) }
+    }
+
+    // MARK: Auto-delete
+
+    /// Hours after which an unused clip is deleted. 0 means never.
+    public static var autoDeleteHours: Int {
+        get {
+            let value = d.integer(forKey: PrefKey.autoDeleteHours)
+            return value <= 0 ? 0 : min(value, autoDeleteHoursRange.upperBound)
+        }
+        set { d.set(newValue, forKey: PrefKey.autoDeleteHours) }
+    }
+
+    public static var autoDeleteIncludesPinned: Bool {
+        get { d.bool(forKey: PrefKey.autoDeleteIncludesPinned) }
+        set { d.set(newValue, forKey: PrefKey.autoDeleteIncludesPinned) }
+    }
+
+    /// Clips last used before this date have expired. `nil` when auto-delete is off.
+    public static func expiryCutoff(hours: Int = Preferences.autoDeleteHours, now: Date = Date()) -> Date? {
+        hours > 0 ? now.addingTimeInterval(-Double(hours) * 3_600) : nil
+    }
+
+    public static var clearOnQuit: Bool {
+        get { d.bool(forKey: PrefKey.clearOnQuit) }
+        set { d.set(newValue, forKey: PrefKey.clearOnQuit) }
+    }
+
+    public static var clearOnLock: Bool {
+        get { d.bool(forKey: PrefKey.clearOnLock) }
+        set { d.set(newValue, forKey: PrefKey.clearOnLock) }
+    }
+
+    // MARK: What may be saved
+
+    public static var saveText: Bool {
+        get { d.bool(forKey: PrefKey.saveText) }
+        set { d.set(newValue, forKey: PrefKey.saveText) }
+    }
+
+    public static var saveImages: Bool {
+        get { d.bool(forKey: PrefKey.saveImages) }
+        set { d.set(newValue, forKey: PrefKey.saveImages) }
+    }
+
+    public static var saveFiles: Bool {
+        get { d.bool(forKey: PrefKey.saveFiles) }
+        set { d.set(newValue, forKey: PrefKey.saveFiles) }
+    }
+
+    public static var skipSensitiveText: Bool {
+        get { d.bool(forKey: PrefKey.skipSensitiveText) }
+        set { d.set(newValue, forKey: PrefKey.skipSensitiveText) }
+    }
+
+    /// Ask for Touch ID or the Mac password before showing the history.
+    public static var requireAuthentication: Bool {
+        get { d.bool(forKey: PrefKey.requireAuthentication) }
+        set { d.set(newValue, forKey: PrefKey.requireAuthentication) }
     }
 }

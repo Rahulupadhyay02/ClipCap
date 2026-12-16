@@ -114,7 +114,23 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        // Remember the app in use now: the unlock prompt may change it.
         let front = NSWorkspace.shared.frontmostApplication
+        if HistoryLock.shared.isOpen {
+            present(over: front)
+            return
+        }
+        HistoryLock.shared.authenticate(reason: "show your clipboard history") { [weak self] success, _ in
+            guard success else { return }
+            // Let the system prompt finish closing before the panel takes focus.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self?.present(over: front)
+            }
+        }
+    }
+
+    private func present(over front: NSRunningApplication?) {
+        store.deleteExpired()
         let isSelf = front?.processIdentifier == NSRunningApplication.current.processIdentifier
         previousApp = isSelf ? nil : front
         viewModel.prepareForShow()
@@ -139,10 +155,18 @@ final class PanelController: NSObject, NSWindowDelegate {
     // MARK: Pasting
 
     private func paste(_ item: ClipItem, plainText: Bool) {
+        // Never send ⌘V unless the clip is really on the clipboard: it would
+        // paste whatever was copied before.
+        guard let full = store.fullItem(for: item),
+              let changeCount = PasteEngine.write(full, plainText: plainText, imageStore: store.imageStore)
+        else {
+            NSSound.beep()
+            viewModel.notice = Self.missingMessage(for: item.kind)
+            return
+        }
+
         let target = previousApp
         hide()
-
-        let changeCount = PasteEngine.write(item, plainText: plainText, imageStore: store.imageStore)
         monitor.ignore(changeCount: changeCount)
         store.markUsed(item)
 
@@ -158,6 +182,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         // Give the target app a moment to regain focus before ⌘V arrives.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
             PasteEngine.postCommandV()
+        }
+    }
+
+    private static func missingMessage(for kind: ClipKind) -> String {
+        switch kind {
+        case .image: return "This image is no longer on disk"
+        case .file: return "This file was moved or deleted"
+        default: return "This clip is no longer available"
         }
     }
 
@@ -283,12 +315,20 @@ final class PanelController: NSObject, NSWindowDelegate {
 @MainActor
 final class PanelViewModel: ObservableObject {
     @Published var query = "" {
-        didSet { if query != oldValue { selectedIndex = 0 } }
+        didSet {
+            guard query != oldValue else { return }
+            selectedIndex = 0
+            store.searchLongClips(query)
+        }
     }
     @Published var filter: ClipFilter = .all {
         didSet { if filter != oldValue { selectedIndex = 0 } }
     }
-    @Published var selectedIndex = 0
+    @Published var selectedIndex = 0 {
+        didSet { if notice != nil { notice = nil } }
+    }
+    /// A short problem message shown in the footer, e.g. when a file is gone.
+    @Published var notice: String?
     /// Bumped each time the panel opens; views use it to reset scroll position.
     @Published private(set) var showToken = 0
 
@@ -316,6 +356,7 @@ final class PanelViewModel: ObservableObject {
         query = ""
         filter = .all
         selectedIndex = 0
+        notice = nil
         searchField?.stringValue = ""
         showToken &+= 1
     }

@@ -1,18 +1,36 @@
 import Foundation
 import GRDB
 
+/// What's needed to clean up after a deleted clip: its image files.
+///
+/// Deletions never load the clip's text or formatting.
+public struct RemovedClip: Decodable, FetchableRecord, Equatable, Sendable {
+    public var id: Int64
+    public var imagePath: String?
+    public var thumbnailPath: String?
+}
+
 /// SQLite-backed persistence for the clipboard history.
 ///
 /// `DatabaseQueue` serialises access, so every method here is safe to call
 /// from any thread. Callers keep writes off the main thread.
 public final class ClipDatabase: @unchecked Sendable {
-    private let dbQueue: DatabaseQueue
+    /// Characters of text kept in memory per clip. The rest stays on disk until
+    /// the clip is pasted or searched.
+    public static let previewLength = 10_000
+
+    let dbQueue: DatabaseQueue
 
     /// Opens (or creates) the database at `url`. Pass `nil` for an in-memory
     /// database, which the unit tests use.
     public init(url: URL?) throws {
         var config = Configuration()
         config.label = "ClipCap.db"
+        config.prepareDatabase { db in
+            // Overwrite deleted clips with zeros instead of leaving their text
+            // in the file's free pages.
+            try db.execute(sql: "PRAGMA secure_delete = ON")
+        }
         if let url {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
@@ -50,17 +68,68 @@ public final class ClipDatabase: @unchecked Sendable {
 
     // MARK: Reads
 
-    /// All clips, newest first.
+    /// All clips, newest first, as lightweight previews: long text is cut at
+    /// `previewLength` and formatting is left out. Use `fetch(id:)` for the
+    /// full clip. A row that can't be read is skipped, so one bad clip never
+    /// hides the others.
     public func fetchAll() throws -> [ClipItem] {
-        try dbQueue.read { db in
-            try ClipItem
-                .order(ClipItem.Columns.createdAt.desc)
-                .fetchAll(db)
+        let sql = """
+            SELECT id, kind,
+                   CASE WHEN kind = 'file' THEN text ELSE substr(text, 1, \(Self.previewLength)) END AS text,
+                   imagePath, thumbnailPath, imageWidth, imageHeight, byteSize, contentHash,
+                   sourceBundleID, sourceAppName, createdAt, isPinned
+            FROM clip
+            ORDER BY createdAt DESC
+            """
+        return try dbQueue.read { db in
+            var items: [ClipItem] = []
+            let rows = try Row.fetchCursor(db, sql: sql)
+            while let row = try rows.next() {
+                if let item = try? ClipItem(row: row) { items.append(item) }
+            }
+            return items
         }
+    }
+
+    /// The complete clip, with its full text and formatting.
+    public func fetch(id: Int64) throws -> ClipItem? {
+        try dbQueue.read { db in try ClipItem.fetchOne(db, key: id) }
     }
 
     public func count() throws -> Int {
         try dbQueue.read { db in try ClipItem.fetchCount(db) }
+    }
+
+    /// Every image file any clip refers to, including clips this version can't read.
+    public func referencedImageNames() throws -> Set<String> {
+        try dbQueue.read { db in
+            let names = try String.fetchAll(db, sql: """
+                SELECT imagePath FROM clip WHERE imagePath IS NOT NULL
+                UNION
+                SELECT thumbnailPath FROM clip WHERE thumbnailPath IS NOT NULL
+                """)
+            return Set(names)
+        }
+    }
+
+    /// Clips too long to be fully in memory whose complete text matches `query`.
+    public func longClipIDs(matching query: SearchQuery) throws -> Set<Int64> {
+        guard !query.isEmpty else { return [] }
+        return try dbQueue.read { db in
+            var ids = Set<Int64>()
+            let rows = try Row.fetchCursor(
+                db,
+                sql: "SELECT id, text, sourceAppName FROM clip WHERE kind <> 'file' AND length(text) > ?",
+                arguments: [Self.previewLength]
+            )
+            while let row = try rows.next() {
+                let id: Int64 = row["id"]
+                let text: String = row["text"]
+                let app: String? = row["sourceAppName"]
+                if query.matches(text + " " + (app ?? "")) { ids.insert(id) }
+            }
+            return ids
+        }
     }
 
     // MARK: Writes
@@ -116,44 +185,57 @@ public final class ClipDatabase: @unchecked Sendable {
         }
     }
 
+    // MARK: Deletes
+
     /// Deletes one clip and returns it (so the caller can remove its image files).
     @discardableResult
-    public func delete(id: Int64) throws -> ClipItem? {
-        try dbQueue.write { db in
-            guard let item = try ClipItem.fetchOne(db, key: id) else { return nil }
-            _ = try item.delete(db)
-            return item
-        }
+    public func delete(id: Int64) throws -> RemovedClip? {
+        try remove(where: "id = ?", arguments: [id]).first
     }
 
     /// Deletes every unpinned clip and returns the removed clips.
     @discardableResult
-    public func deleteUnpinned() throws -> [ClipItem] {
-        try dbQueue.write { db in
-            let doomed = try ClipItem
-                .filter(ClipItem.Columns.isPinned == false)
-                .fetchAll(db)
-            _ = try ClipItem
-                .filter(ClipItem.Columns.isPinned == false)
-                .deleteAll(db)
-            return doomed
-        }
+    public func deleteUnpinned() throws -> [RemovedClip] {
+        try remove(where: "isPinned = 0")
+    }
+
+    /// Deletes clips last copied or pasted before `cutoff`. Pinned clips stay
+    /// unless `includePinned` is set.
+    @discardableResult
+    public func deleteClips(olderThan cutoff: Date, includePinned: Bool) throws -> [RemovedClip] {
+        let scope = includePinned ? "" : " AND isPinned = 0"
+        return try remove(where: "createdAt < ?" + scope, arguments: [cutoff])
+    }
+
+    /// Deletes unpinned clips copied or pasted since `start`.
+    @discardableResult
+    public func deleteUnpinned(since start: Date) throws -> [RemovedClip] {
+        try remove(where: "createdAt >= ? AND isPinned = 0", arguments: [start])
     }
 
     /// Keeps at most `limit` unpinned clips (pinned clips never count and are
     /// never removed). Returns the clips that were removed.
     @discardableResult
-    public func prune(keepingUnpinned limit: Int) throws -> [ClipItem] {
-        let limit = max(0, limit)
-        return try dbQueue.write { db in
-            let doomed = try ClipItem
-                .filter(ClipItem.Columns.isPinned == false)
-                .order(ClipItem.Columns.createdAt.desc)
-                .limit(Int.max, offset: limit)
-                .fetchAll(db)
+    public func prune(keepingUnpinned limit: Int) throws -> [RemovedClip] {
+        try remove(
+            where: "id IN (SELECT id FROM clip WHERE isPinned = 0 ORDER BY createdAt DESC LIMIT -1 OFFSET ?)",
+            arguments: [max(0, limit)]
+        )
+    }
+
+    /// `condition` is always one of the fixed strings above, never user input.
+    private func remove(
+        where condition: String,
+        arguments: StatementArguments = StatementArguments()
+    ) throws -> [RemovedClip] {
+        try dbQueue.write { db in
+            let doomed = try RemovedClip.fetchAll(
+                db,
+                sql: "SELECT id, imagePath, thumbnailPath FROM clip WHERE " + condition,
+                arguments: arguments
+            )
             guard !doomed.isEmpty else { return [] }
-            let ids = doomed.compactMap(\.id)
-            _ = try ClipItem.deleteAll(db, keys: ids)
+            try db.execute(sql: "DELETE FROM clip WHERE " + condition, arguments: arguments)
             return doomed
         }
     }

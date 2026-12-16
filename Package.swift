@@ -44,7 +44,10 @@ let package = Package(
         ),
         .testTarget(
             name: "ClipCapTests",
-            dependencies: ["ClipCapCore"],
+            dependencies: [
+                "ClipCapCore",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             path: "Tests/ClipCapTests"
         ),
     ]

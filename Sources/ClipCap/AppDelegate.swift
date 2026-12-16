@@ -26,6 +26,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: HostedWindowController<SettingsView>!
     private var onboardingWindow: HostedWindowController<OnboardingView>?
     private var lastHistoryLimit = 0
+    private var lastAutoDelete = AutoDeleteSetting.current
+    private var expiryTimer: Timer?
+
+    private struct AutoDeleteSetting: Equatable {
+        var hours: Int
+        var includesPinned: Bool
+
+        static var current: AutoDeleteSetting {
+            AutoDeleteSetting(hours: Preferences.autoDeleteHours, includesPinned: Preferences.autoDeleteIncludesPinned)
+        }
+    }
     private var didPromptForAccessibilityThisSession = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -44,8 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        // Also covers a crash, force quit or power cut since the last launch.
+        if Preferences.clearOnQuit { store.clearUnpinnedNow() }
         store.load()
         lastHistoryLimit = Preferences.historyLimit
+        startAutoDelete()
 
         // Clipboard capture
         monitor.isPaused = Preferences.monitoringPaused
@@ -85,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.onShowPanel = { [weak self] in self?.panel.show() }
         statusItem.onTogglePause = { Preferences.monitoringPaused.toggle() }
         statusItem.onClearHistory = { [weak self] in self?.confirmClearHistory() }
+        statusItem.onDeleteLastHour = { [weak self] in self?.confirmDeleteLastHour() }
         statusItem.onOpenSettings = { [weak self] in self?.showSettings() }
         statusItem.onCheckForUpdates = { [weak self] in self?.updater.checkForUpdates() }
         statusItem.onAbout = { [weak self] in self?.showAbout() }
@@ -105,6 +120,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Launching ClipCap again (e.g. from Finder) opens Settings.
         showSettings()
         return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // `store` is still nil when a second copy of ClipCap quits itself.
+        guard let store, Preferences.clearOnQuit else { return }
+        monitor.stop()
+        store.clearUnpinnedNow()
+    }
+
+    // MARK: Auto-delete and screen lock
+
+    /// Checks for expired clips now, every minute, and after the Mac wakes.
+    private func startAutoDelete() {
+        lastAutoDelete = .current
+        store.deleteExpired()
+
+        let timer = Timer(timeInterval: 60, target: self, selector: #selector(deleteExpiredClips), userInfo: nil, repeats: true)
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        expiryTimer = timer
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(deleteExpiredClips),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(screenLocked),
+            name: Notification.Name("com.apple.screenIsLocked"),
+            object: nil
+        )
+    }
+
+    @objc private func deleteExpiredClips() {
+        store.deleteExpired()
+    }
+
+    @objc private func screenLocked() {
+        HistoryLock.shared.lock()
+        panel?.hide()
+        if Preferences.clearOnLock { store.clearUnpinned() }
     }
 
     // MARK: Single instance
@@ -139,6 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if limit != lastHistoryLimit {
             lastHistoryLimit = limit
             store.applyHistoryLimit(limit)
+        }
+
+        let autoDelete = AutoDeleteSetting.current
+        if autoDelete != lastAutoDelete {
+            lastAutoDelete = autoDelete
+            store.deleteExpired()
         }
     }
 
@@ -185,6 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func confirmClearHistory() {
         NSApp.activate(ignoringOtherApps: true)
         settingsModel.confirmClearHistory()
+    }
+
+    private func confirmDeleteLastHour() {
+        NSApp.activate(ignoringOtherApps: true)
+        settingsModel.confirmDeleteLastHour()
     }
 
     private func showAbout() {

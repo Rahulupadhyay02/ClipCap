@@ -7,18 +7,19 @@ import ClipCapCore
 enum PasteEngine {
 
     /// Writes `item` to the general pasteboard. Returns the new `changeCount`
-    /// so the clipboard monitor can ignore ClipCap's own write.
+    /// so the clipboard monitor can ignore ClipCap's own write, or `nil` (with
+    /// the pasteboard untouched) when the clip's image or files are gone.
     @discardableResult
     static func write(
         _ item: ClipItem,
         plainText: Bool,
         imageStore: ImageStore,
         to pasteboard: NSPasteboard = .general
-    ) -> Int {
+    ) -> Int? {
         switch item.kind {
         case .image:
             guard let name = item.imagePath, let data = imageStore.data(for: name) else {
-                return pasteboard.changeCount
+                return nil
             }
             pasteboard.clearContents()
             let pbItem = NSPasteboardItem()
@@ -33,8 +34,10 @@ enum PasteEngine {
             pasteboard.writeObjects([pbItem])
 
         case .file:
+            let existing = item.fileURLs.filter { FileManager.default.fileExists(atPath: $0.path) }
+            guard !existing.isEmpty else { return nil }
             pasteboard.clearContents()
-            pasteboard.writeObjects(item.fileURLs as [NSURL])
+            pasteboard.writeObjects(existing as [NSURL])
 
         case .text, .richText, .code, .url:
             let text = item.text ?? ""
